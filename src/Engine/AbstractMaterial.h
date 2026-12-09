@@ -74,7 +74,7 @@ namespace xe {
         if (material_uniform_buffer_ != 0u)
             gl::delete_buffer(std::exchange(material_uniform_buffer_, 0u)); // init() called again
         OGL_CALL(glCreateBuffers(1, &material_uniform_buffer_));
-        OGL_CALL(glNamedBufferData(material_uniform_buffer_, size, nullptr, GL_STATIC_DRAW));
+        OGL_CALL(glNamedBufferData(material_uniform_buffer_, size, nullptr, GL_DYNAMIC_DRAW));
     }
 
     template<class D>
