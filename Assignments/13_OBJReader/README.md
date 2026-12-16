@@ -42,13 +42,13 @@ material is, before the window and its context.
 
 To see why, follow what happens to `app` in `main`:
 
-1. `app.run()` ends by calling `cleanup()`, which deletes all the `RegisteredObject`s, i.e. the meshes and the
+- `app.run()` ends by calling `cleanup()`, which deletes all the `RegisteredObject`s, i.e. the meshes and the
    materials together with their fields.
-2. At the end of `main` the `app` object is destroyed. In C++ an object of a derived class is destroyed in the
+- At the end of `main` the `app` object is destroyed. In C++ an object of a derived class is destroyed in the
    reverse order of its construction: first the body of the `~SimpleShapeApplication()` destructor runs, then the
    fields of `SimpleShapeApplication` are destroyed (in the reverse order of their declaration), so a `gl::` handle
    that is a field of the application deletes its object here.
-3. Only then does the destructor of the base class, `~Application()`, run, and it destroys the window and its
+- Only then does the destructor of the base class, `~Application()`, run, and it destroys the window and its
    OpenGL context.
 
 The base class is constructed first and destroyed last, so the context created in the `Application` constructor
@@ -93,10 +93,34 @@ when the context no longer exists, so do not store a `gl::` handle in one.
 
    Remember to free the image with `stbi_image_free` after loading it into the texture.
 
-   The function will load any image, so the rows of the data need not start at multiples of four bytes. Set
-   `GL_UNPACK_ALIGNMENT` to 1 before `glTextureSubImage2D`. This setting is global, not a property of the texture,
-   so read the previous value with `glGetIntegerv(GL_UNPACK_ALIGNMENT, ...)` before and restore it afterwards, so
-   that the function does not change the state for the rest of the program.
+   The function will load any image, so you have to take care of how OpenGL reads the image from memory. Copying
+   pixels from the program's memory into OpenGL is called _unpacking_ (the opposite direction, e.g. `glReadPixels`
+   used for the screenshots, is _packing_). `glTextureSubImage2D` gets only a pointer to the data, its width, height,
+   format and type, and from them it has to work out where each row of the image starts. The `GL_UNPACK_*` parameters,
+   set with `glPixelStorei`, describe the layout of the data in memory. The one that matters here is
+   `GL_UNPACK_ALIGNMENT`: OpenGL assumes that every row starts at an address that is a multiple of this many bytes,
+   i.e. that each row is padded at its end up to such a multiple. It can be 1, 2, 4 or 8, and its default is 4.
+
+   `stbi_load` returns the rows packed one right after another, with no padding: with one byte per channel a row is
+   `width * channels` bytes long. For four channels this is always a multiple of four, but for three channels it is
+   only when the width is a multiple of four. Take an RGB image 25 pixels wide: its rows are 75 bytes long, but
+   OpenGL rounds that up to 76 and expects the second row to start at byte 76 instead of 75, the third at 152 instead
+   of 150, and so on. Row `i` is read starting `i` bytes too late, so the image comes out sheared diagonally, with
+   colors shifted between the channels (the red of one pixel read as the green of the next), and the last rows are
+   read past the end of the buffer, which may also crash the program. The image used in the previous assignment was
+   1024 pixels wide, which is why this did not show up.
+
+   So set `GL_UNPACK_ALIGNMENT` to 1 (any row start is fine) before `glTextureSubImage2D`. This setting is global
+   state of the OpenGL context, not a property of the texture, and it affects every later unpacking call. So that
+   `create_texture` does not change the state for the rest of the program, read the previous value before and restore
+   it afterwards:
+   ```c++
+   GLint unpack_alignment;
+   OGL_CALL(glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment));
+   OGL_CALL(glPixelStorei(GL_UNPACK_ALIGNMENT, 1));
+   // ... glTextureSubImage2D ...
+   OGL_CALL(glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment));
+   ```
 
    The `Engine` library collects its source files using `file(GLOB ...)`, so after creating `texture.cpp` you have to
    re-run CMake, as you did after creating `KdMaterial.cpp`.
